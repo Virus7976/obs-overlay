@@ -1,0 +1,44 @@
+name: Release
+
+# Push a tag like v1.0.1. This builds ShotFrame.exe on Windows, checks it starts,
+# attests the files, and publishes the release with notes from CHANGELOG.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+
+      - name: Check the tag matches the version in the source
+        shell: pwsh
+        run: |
+          $v = (Get-Content dist\version.txt).Trim()
+          if ("v$v" -ne $env:GITHUB_REF_NAME) { throw "tag $env:GITHUB_REF_NAME but source says $v" }
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/ShotFrame.exe
+            dist/ShotFrame-*.zip
+
+      - name: Take the notes for this version from CHANGELOG.md
+        shell: bash
+        run: awk -v v="${GITHUB_REF_NAME#v}" -f .github/notes.awk CHANGELOG.md > notes.md && test -s notes.md
+
+      - name: Publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/ShotFrame.exe dist/ShotFrame-*.zip --title "ShotFrame $GITHUB_REF_NAME" --notes-file notes.md
